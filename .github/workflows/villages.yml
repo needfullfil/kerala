@@ -8,7 +8,7 @@ on:
       - main
 
     paths:
-      - tn.json
+      - kerala.json
       - template.html
       - market.html
       - manifest.json
@@ -43,7 +43,7 @@ jobs:
           const villages =
             JSON.parse(
               fs.readFileSync(
-                "tn.json",
+                "kerala.json",
                 "utf8"
               )
             );
@@ -163,7 +163,7 @@ jobs:
 
             "main.css",
 
-            "tn.json",
+            "kerala.json",
 
             "README.md",
 

@@ -29,7 +29,7 @@ jobs:
           const fs = require("fs");
 
           const villages = JSON.parse(
-            fs.readFileSync("tn.json", "utf8")
+            fs.readFileSync("kerala.json", "utf8")
           );
 
           function folderName(village, pincode) {
