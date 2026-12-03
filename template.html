@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="ml">
+<html lang="en">
 
 <head>
 
@@ -10,16 +10,16 @@
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
 
   <!-- SEO -->
-  <title>{{VILLAGE_NAME}} ({{PINCODE}}) | കേരള ഗ്രാമ പോർട്ടൽ</title>
+  <title>{{VILLAGE_NAME}} ({{PINCODE}}) | Kerala Village Portal</title>
 
   <meta
     name="description"
-    content="{{VILLAGE_NAME}} ഗ്രാമം ({{PINCODE}}), കേരളം. സർക്കാർ സേവനങ്ങൾ, അടിയന്തര സഹായ നമ്പറുകൾ, ഗ്രാമ വിപണി, വിദ്യാഭ്യാസം, തൊഴിൽ, ഡിജിറ്റൽ സേവനങ്ങൾ, അറിയിപ്പുകൾ, സാമൂഹിക വിഭവങ്ങൾ എന്നിവ ഒരൊറ്റ പ്ലാറ്റ്‌ഫോമിൽ."
+    content="{{VILLAGE_NAME}} Village ({{PINCODE}}), Kerala, India. Access government services, emergency contacts, village marketplace, education, jobs, digital services, notifications and community resources in one platform."
   />
 
   <meta
     name="keywords"
-    content="{{VILLAGE_NAME}}, {{PINCODE}}, കേരള ഗ്രാമം, കേരള ഗ്രാമ പോർട്ടൽ, കേരള ഗ്രാമ ആപ്പുകൾ, ഡിജിറ്റൽ ഗ്രാമം, സർക്കാർ സേവനങ്ങൾ, ഗ്രാമ വിപണി, വിദ്യാഭ്യാസം, തൊഴിൽ, അടിയന്തര സേവനങ്ങൾ, ഗ്രാമ ഡയറക്ടറി, Vidhwaan"
+    content="{{VILLAGE_NAME}}, {{PINCODE}}, Kerala Village, Kerala Village Portal, Kerala Village Apps, Digital Village, Government Services, Village Marketplace, Education, Jobs, Emergency Services, Village Directory, Vidhwaan"
   />
 
   <meta name="author" content="VIDHWAAN" />
@@ -46,7 +46,7 @@
   <!-- OPEN GRAPH -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Kerala Village Digital Portal" />
-  <meta property="og:locale" content="ml_IN" />
+  <meta property="og:locale" content="en_IN" />
 
   <meta
     property="og:url"
@@ -55,12 +55,12 @@
 
   <meta
     property="og:title"
-    content="{{VILLAGE_NAME}} ({{PINCODE}}) | കേരള ഗ്രാമ പോർട്ടൽ"
+    content="{{VILLAGE_NAME}} ({{PINCODE}}) | Kerala Village Portal"
   />
 
   <meta
     property="og:description"
-    content="സർക്കാർ സേവനങ്ങൾ, അടിയന്തര ബന്ധപ്പെടൽ നമ്പറുകൾ, വിദ്യാഭ്യാസം, തൊഴിൽ, വിപണി, അറിയിപ്പുകൾ, ഡിജിറ്റൽ സേവനങ്ങൾ എന്നിവ {{VILLAGE_NAME}} ഗ്രാമത്തിനായി."
+    content="Government services, emergency contacts, education, jobs, marketplace, notifications and digital resources for {{VILLAGE_NAME}} village, Kerala."
   />
 
   <meta
@@ -76,12 +76,12 @@
 
   <meta
     name="twitter:title"
-    content="{{VILLAGE_NAME}} ({{PINCODE}}) | കേരള ഗ്രാമ പോർട്ടൽ"
+    content="{{VILLAGE_NAME}} ({{PINCODE}}) | Kerala Village Portal"
   />
 
   <meta
     name="twitter:description"
-    content="{{VILLAGE_NAME}} ഗ്രാമത്തിലെ സേവനങ്ങൾ, സർക്കാർ സേവനങ്ങൾ, അടിയന്തര സഹായ നമ്പറുകൾ, തൊഴിൽ, വിദ്യാഭ്യാസം, സാമൂഹിക വിഭവങ്ങൾ."
+    content="Village services, government services, emergency contacts, jobs, education and community resources in {{VILLAGE_NAME}}, Kerala."
   />
 
   <meta
@@ -108,27 +108,19 @@
   ></script>
 
   <script>
-    window.OneSignalDeferred =
-      window.OneSignalDeferred || [];
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
 
     window.OneSignalDeferred.push(
       async function(OneSignal) {
-
         await OneSignal.init({
-
-          appId:
-            "800e8aed-7b79-4578-b9ce-6dda37bea6cd",
+          appId: "800e8aed-7b79-4578-b9ce-6dda37bea6cd",
 
           serviceWorkerParam: {
-            scope:
-              "/{{VILLAGE_FOLDER}}/"
+            scope: "/{{VILLAGE_FOLDER}}/"
           },
 
-          serviceWorkerPath:
-            "sw.js"
-
+          serviceWorkerPath: "sw.js"
         });
-
       }
     );
   </script>
@@ -139,7 +131,7 @@
   <script>
     window.dataLayer = window.dataLayer || [];
 
-    function gtag(){
+    function gtag() {
       dataLayer.push(arguments);
     }
 
@@ -158,27 +150,25 @@
     <section class="heroSection">
 
       <div class="heroLogoWrap">
-
         <img
           src="/icons/logo.png"
           alt="{{VILLAGE_NAME}} Logo"
           class="heroLogo"
         />
-
       </div>
 
       <div class="heroContent">
 
         <div class="heroBadge">
-          {{VILLAGE_NAME_UPPER}} ടെക് ലോകം
+          {{VILLAGE_NAME_UPPER}} TECH UNIVERSE
         </div>
 
         <h1>
-          {{VILLAGE_NAME}} ഗ്രാമത്തിന്റെ ഭാവി സാങ്കേതിക ആവാസവ്യവസ്ഥ
+          The Future Tech Ecosystem Of {{VILLAGE_NAME}}
         </h1>
 
         <p class="heroText">
-          “നമ്മുടെ ഗ്രാമം. നമ്മുടെ സേവനങ്ങൾ. നമ്മുടെ സാങ്കേതികവിദ്യ. നമ്മുടെ ഭാവി.”
+          “Our Village. Our Services. Our Technology. Our Future.”
         </p>
 
       </div>
@@ -193,7 +183,6 @@
         <div class="digitalOfficeGlow"></div>
 
         <div class="digitalOfficeLogoWrap">
-
           <img
             src="https://writer.vidhwaan.com/assets/logo.svg"
             alt="Vidhwaan Digital Office"
@@ -201,7 +190,6 @@
             loading="eager"
             decoding="async"
           />
-
         </div>
 
         <div class="digitalOfficeContent">
@@ -211,7 +199,7 @@
           </div>
 
           <h2>
-            വിദ്വാൻ ഡിജിറ്റൽ ഓഫീസ് - {{VILLAGE_NAME}}
+            Vidhwaan Digital Office - {{VILLAGE_NAME}}
           </h2>
 
           <p class="digitalOfficeDescription" lang="ml">
@@ -244,9 +232,9 @@
             <a
               class="digitalOfficeEmailBtn"
               href="mailto:digitaloffice+{{VILLAGE_FOLDER}}@vidhwaan.com"
-              aria-label="Vidhwaan Digital Office-നെ ഇമെയിൽ വഴി ബന്ധപ്പെടുക"
+              aria-label="Email Vidhwaan Digital Office"
             >
-              ഇമെയിൽ ചെയ്യുക
+              Email Us
             </a>
 
             <a
@@ -254,9 +242,9 @@
               target="_blank"
               rel="noopener noreferrer"
               class="digitalOfficeWhatsappBtn"
-              aria-label="Vidhwaan Digital Office-നെ വാട്സ്ആപ്പിൽ ബന്ധപ്പെടുക"
+              aria-label="Contact Vidhwaan Digital Office on WhatsApp"
             >
-              വാട്സ്ആപ്പ്
+              WhatsApp
             </a>
 
           </div>
@@ -271,11 +259,9 @@
     <section class="sectionBlock">
 
       <div class="sectionTitleWrap">
-
         <h2>
-          തിരഞ്ഞെടുത്ത അനുഭവം
+          Featured Experience
         </h2>
-
       </div>
 
       <div id="featuredApp"></div>
@@ -286,11 +272,9 @@
     <section class="sectionBlock">
 
       <div class="sectionTitleWrap">
-
         <h2>
-          {{VILLAGE_NAME}} ആപ്പുകൾ
+          {{VILLAGE_NAME}} Apps
         </h2>
-
       </div>
 
       <div id="appsGrid"></div>
@@ -301,11 +285,9 @@
     <section class="sectionBlock">
 
       <div class="sectionTitleWrap">
-
         <h2>
-          സർക്കാർ സേവനങ്ങൾ
+          Government Services
         </h2>
-
       </div>
 
       <div id="governmentGrid"></div>
@@ -316,11 +298,9 @@
     <section class="sectionBlock">
 
       <div class="sectionTitleWrap">
-
         <h2>
-          അടിയന്തര സഹായവും ടോൾ ഫ്രീ നമ്പറുകളും
+          Emergency & Toll Free Numbers
         </h2>
-
       </div>
 
       <div id="tollGrid"></div>
@@ -334,11 +314,9 @@
     >
 
       <div class="sectionTitleWrap">
-
         <h2>
-          അറിയിപ്പുകൾ
+          Notifications
         </h2>
-
       </div>
 
       <div id="notificationsFeed"></div>
@@ -352,11 +330,9 @@
     >
 
       <div class="sectionTitleWrap">
-
         <h2>
-          പുതിയ അപ്‌ഡേറ്റുകൾ
+          Updates
         </h2>
-
       </div>
 
       <div id="videosGrid"></div>
@@ -373,7 +349,7 @@
       />
 
       <p>
-        {{VILLAGE_NAME}} ഗ്രാമത്തിന്റെ ഭാവിക്കായി നിർമ്മിച്ചത്
+        Built For The Future Of {{VILLAGE_NAME}}
       </p>
 
     </footer>
@@ -382,7 +358,7 @@
 
   <!-- INSTALL BUTTON -->
   <button id="installBtn">
-    ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യുക
+    Install App
   </button>
 
   <!-- APP JS -->
