@@ -1,836 +1,695 @@
-const fs = require("fs-extra");
+"use strict";
+
+const fs = require("fs");
 const path = require("path");
-const { minify: terserMinify } = require("terser");
-const JavaScriptObfuscator = require("javascript-obfuscator");
-const { minify: minifyHtml } = require("html-minifier-terser");
-const CleanCSS = require("clean-css");
+const crypto = require("crypto");
 
 const ROOT = process.cwd();
 
 /*
- * ==========================================================
- * FILE DISCOVERY
- * ==========================================================
- *
- * Process every .html, .css, .js and .json file anywhere
- * inside the repository.
- *
- * Exclusions:
- *   - node_modules
- *   - .git
- *   - .github
- *   - scripts/protect.js
- *   - template.html
- *
- * IMPORTANT:
- *   sw.js is NOT excluded.
- *   Every sw.js is processed, but only minified.
+ * Files permitted inside village folders.
+ * Only these explicitly listed filenames can be protected.
  */
-
-const EXCLUDED_DIRECTORIES = new Set([
-  "node_modules",
-  ".git",
-  ".github"
+const VILLAGE_ALLOWED = new Set([
+  "index.html",
+  "market.html",
+  "manifest.json",
+  "sw.js",
+  "apps.json",
+  "search.js",
+  "main.css",
+  "styles.css",
+  "app.js",
+  "market.js",
+  "market.css"
 ]);
 
-const EXCLUDED_FILES = new Set([
-  "scripts/protect.js",
-  "template.html"
+/*
+ * Root source files permitted for protection.
+ */
+const ROOT_ALLOWED = new Set([
+  "index.html",
+  "template.html",
+  "app.js",
+  "main.css",
+  "styles.css",
+  "search.js",
+  "market.html",
+  "market.js",
+  "market.css",
+  "manifest.json",
+  "sw.js",
+  "apps.json"
 ]);
 
-async function discoverFiles(directory = ROOT) {
-  const results = {
-    html: [],
-    css: [],
-    js: [],
-    json: []
-  };
+function fail(message) {
+  console.error(`PROTECTION ERROR: ${message}`);
+  process.exit(1);
+}
 
-  async function walk(currentDirectory) {
-    const entries = await fs.readdir(currentDirectory, {
-      withFileTypes: true
-    });
+function isInsideRoot(target) {
+  const relative = path.relative(ROOT, target);
 
-    for (const entry of entries) {
-      const fullPath = path.join(currentDirectory, entry.name);
-      const relativePath = path.relative(ROOT, fullPath);
-
-      if (entry.isDirectory()) {
-        if (EXCLUDED_DIRECTORIES.has(entry.name)) {
-          continue;
-        }
-
-        await walk(fullPath);
-        continue;
-      }
-
-      if (!entry.isFile()) {
-        continue;
-      }
-
-      const normalizedPath = relativePath.split(path.sep).join("/");
-
-      if (EXCLUDED_FILES.has(normalizedPath)) {
-        continue;
-      }
-
-      const extension = path.extname(entry.name).toLowerCase();
-
-      if (extension === ".html") {
-        results.html.push(normalizedPath);
-      } else if (extension === ".css") {
-        results.css.push(normalizedPath);
-      } else if (extension === ".js") {
-        results.js.push(normalizedPath);
-      } else if (extension === ".json") {
-        results.json.push(normalizedPath);
-      }
-    }
-  }
-
-  await walk(directory);
-
-  results.html.sort();
-  results.css.sort();
-  results.js.sort();
-  results.json.sort();
-
-  return results;
+  return (
+    relative !== "" &&
+    !relative.startsWith(`..${path.sep}`) &&
+    relative !== ".." &&
+    !path.isAbsolute(relative)
+  );
 }
 
 /*
- * ==========================================================
- * VALIDATION
- * ==========================================================
- */
-
-async function verifyFiles(files, type) {
-  for (const file of files) {
-    const fullPath = path.join(ROOT, file);
-
-    if (!(await fs.pathExists(fullPath))) {
-      throw new Error(`${type} file not found: ${file}`);
-    }
-
-    const stat = await fs.stat(fullPath);
-
-    if (!stat.isFile()) {
-      throw new Error(`${type} path is not a file: ${file}`);
-    }
-  }
-}
-
-/*
- * ==========================================================
- * FORCE ONE PHYSICAL LINE
- * ==========================================================
+ * Validate a protection target.
  *
- * After minification, obfuscation or JSON compression,
- * every generated file must physically contain exactly
- * one line.
+ * Village mode:
+ *   village-folder/filename
+ *
+ * Root mode:
+ *   filename
  */
-
-function forceOneLine(content) {
-  return String(content)
-    .replace(/\r\n/g, " ")
-    .replace(/\r/g, " ")
-    .replace(/\n/g, " ")
-    .trim();
-}
-
-/*
- * ==========================================================
- * ATOMIC WRITE
- * ==========================================================
- */
-
-async function atomicWrite(file, content) {
-  const tempFile = `${file}.protect.tmp`;
-
-  await fs.writeFile(tempFile, content, "utf8");
-
-  const stat = await fs.stat(tempFile);
-
-  if (!stat.size) {
-    throw new Error(`Generated empty file: ${file}`);
+function validateFile(target, mode) {
+  if (typeof target !== "string" || !target.trim()) {
+    fail("A target file path is empty or invalid.");
   }
 
-  await fs.move(tempFile, file, {
-    overwrite: true
-  });
-}
-
-/*
- * ==========================================================
- * JAVASCRIPT
- * ==========================================================
- */
-
-async function protectJavaScript(file) {
-  const fullPath = path.join(ROOT, file);
-  const fileName = path.basename(file).toLowerCase();
-
-  console.log(`JS     : ${file}`);
-
-  const source = await fs.readFile(fullPath, "utf8");
-
-  if (!source.trim()) {
-    throw new Error(`JavaScript file is empty: ${file}`);
+  if (
+    target.includes("\\") ||
+    target.startsWith("/") ||
+    target.includes("\0")
+  ) {
+    fail(`Unsafe path: ${target}`);
   }
 
-  /*
-   * ========================================================
-   * STEP 1 — TERSER MINIFICATION
-   * ========================================================
-   */
+  const segments = target.split("/");
 
-  const terserResult = await terserMinify(source, {
-    ecma: 2022,
-
-    compress: {
-      passes: 3,
-      dead_code: true,
-      drop_debugger: true,
-      conditionals: true,
-      evaluate: true,
-      booleans: true,
-      loops: true,
-      unused: true,
-      hoist_funs: true,
-      if_return: true,
-      join_vars: true,
-      reduce_funcs: true,
-      reduce_vars: true,
-      sequences: true,
-      side_effects: true,
-      switches: true,
-      typeofs: true,
-
-      unsafe: false,
-      unsafe_arrows: false,
-      unsafe_comps: false,
-      unsafe_Function: false,
-      unsafe_math: false,
-      unsafe_methods: false,
-      unsafe_proto: false,
-      unsafe_regexp: false,
-      unsafe_undefined: false
-    },
-
-    mangle: {
-      toplevel: false,
-      keep_classnames: false,
-      keep_fnames: false,
-      safari10: false
-    },
-
-    format: {
-      comments: false,
-      beautify: false,
-      semicolons: true
-    },
-
-    sourceMap: false
-  });
-
-  if (!terserResult.code) {
-    throw new Error(`Terser failed: ${file}`);
+  if (
+    segments.some(segment =>
+      !segment ||
+      segment === "." ||
+      segment === ".." ||
+      segment.startsWith(".")
+    )
+  ) {
+    fail(`Unsafe path segment: ${target}`);
   }
 
-  /*
-   * ========================================================
-   * SERVICE WORKER
-   * ========================================================
-   *
-   * sw.js is intentionally NOT obfuscated.
-   *
-   * It receives Terser minification only.
-   */
-
-  if (fileName === "sw.js") {
-    const finalCode = forceOneLine(terserResult.code);
-
-    await atomicWrite(fullPath, finalCode);
-
-    const finalSource = await fs.readFile(fullPath, "utf8");
-
-    if (!finalSource.trim()) {
-      throw new Error(`Final service worker is empty: ${file}`);
-    }
-
-    if (finalSource.includes("\n") || finalSource.includes("\r")) {
-      throw new Error(
-        `Final service worker is not one line: ${file}`
+  if (mode === "village") {
+    if (segments.length !== 2) {
+      fail(
+        `Village target must contain exactly two path segments: ${target}`
       );
     }
 
-    console.log(`MINIFIED SW: ${file}`);
-    return;
-  }
-
-  /*
-   * ========================================================
-   * STEP 2 — STRONG JAVASCRIPT OBFUSCATION
-   * ========================================================
-   */
-
-  const obfuscated = JavaScriptObfuscator.obfuscate(
-    terserResult.code,
-    {
-      compact: true,
-
-      simplify: true,
-
-      /*
-       * Control-flow protection
-       */
-      controlFlowFlattening: true,
-      controlFlowFlatteningThreshold: 0.75,
-
-      /*
-       * Dead-code injection
-       */
-      deadCodeInjection: true,
-      deadCodeInjectionThreshold: 0.20,
-
-      /*
-       * Identifier protection
-       */
-      identifierNamesGenerator: "hexadecimal",
-      renameGlobals: false,
-
-      /*
-       * String protection
-       */
-      stringArray: true,
-      stringArrayCallsTransform: true,
-      stringArrayCallsTransformThreshold: 0.75,
-
-      stringArrayEncoding: [
-        "base64"
-      ],
-
-      stringArrayIndexShift: true,
-      stringArrayRotate: true,
-      stringArrayShuffle: true,
-
-      stringArrayWrappersCount: 5,
-      stringArrayWrappersChainedCalls: true,
-      stringArrayWrappersParametersMaxCount: 5,
-      stringArrayWrappersType: "variable",
-
-      stringArrayThreshold: 1,
-
-      /*
-       * Split strings
-       */
-      splitStrings: true,
-      splitStringsChunkLength: 8,
-
-      /*
-       * Object/property protection
-       */
-      transformObjectKeys: true,
-
-      /*
-       * Unicode escaping
-       */
-      unicodeEscapeSequence: true,
-
-      /*
-       * Browser compatibility
-       */
-      target: "browser",
-
-      /*
-       * Do not use aggressive anti-debugging.
-       */
-      debugProtection: false,
-
-      /*
-       * Keep console/error diagnostics available.
-       */
-      disableConsoleOutput: false,
-
-      /*
-       * Self-defending output.
-       */
-      selfDefending: true,
-
-      /*
-       * Never generate source maps.
-       */
-      sourceMap: false
+    if (!VILLAGE_ALLOWED.has(segments[1])) {
+      fail(`Village file is not permitted: ${target}`);
     }
-  );
+  } else if (mode === "root") {
+    if (segments.length !== 1) {
+      fail(
+        `Root target must be a root-level filename: ${target}`
+      );
+    }
 
-  const protectedCode = obfuscated.getObfuscatedCode();
-
-  if (!protectedCode || !protectedCode.trim()) {
-    throw new Error(`Obfuscator produced empty output: ${file}`);
+    if (!ROOT_ALLOWED.has(segments[0])) {
+      fail(`Root file is not permitted: ${target}`);
+    }
+  } else {
+    fail("Unknown protection mode.");
   }
 
-  /*
-   * Force final obfuscated JavaScript to one line.
-   */
-  const finalCode = forceOneLine(protectedCode);
+  const absolute = path.resolve(ROOT, ...segments);
 
-  await atomicWrite(fullPath, finalCode);
-
-  const finalSource = await fs.readFile(fullPath, "utf8");
-
-  if (!finalSource.trim()) {
-    throw new Error(`Final JavaScript is empty: ${file}`);
+  if (!isInsideRoot(absolute)) {
+    fail(`Target resolves outside the repository: ${target}`);
   }
 
-  if (finalSource.includes("\n") || finalSource.includes("\r")) {
-    throw new Error(
-      `Final JavaScript is not one line: ${file}`
-    );
+  let current = ROOT;
+
+  for (const segment of segments) {
+    current = path.join(current, segment);
+
+    let stat;
+
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      fail(`Target does not exist: ${target}`);
+    }
+
+    if (stat.isSymbolicLink()) {
+      fail(`Symbolic links are not permitted: ${target}`);
+    }
+
+    if (current !== absolute && !stat.isDirectory()) {
+      fail(`A parent path is not a directory: ${target}`);
+    }
   }
 
-  console.log(`PROTECTED: ${file}`);
+  const finalStat = fs.lstatSync(absolute);
+
+  if (!finalStat.isFile()) {
+    fail(`Target is not a regular file: ${target}`);
+  }
+
+  return absolute;
 }
 
 /*
- * ==========================================================
- * CSS
- * ==========================================================
+ * Load the temporary protection manifest.
+ *
+ * Expected format:
+ *
+ * {
+ *   "villages": 2,
+ *   "files": [
+ *     "village-one/index.html",
+ *     "village-one/search.js",
+ *     "village-two/apps.json"
+ *   ]
+ * }
+ *
+ * The villages property is optional.
+ * There is no fixed files-per-village requirement.
  */
-
-async function optimizeCSS(file) {
-  const fullPath = path.join(ROOT, file);
-
-  console.log(`CSS    : ${file}`);
-
-  const source = await fs.readFile(fullPath, "utf8");
-
-  if (!source.trim()) {
-    throw new Error(`CSS file is empty: ${file}`);
+function loadTargetsFile(filename) {
+  if (
+    typeof filename !== "string" ||
+    !filename ||
+    filename.includes("\\") ||
+    filename.startsWith("/") ||
+    filename.includes("\0") ||
+    filename.split("/").some(part =>
+      !part ||
+      part === "." ||
+      part === ".." ||
+      part.startsWith(".")
+    )
+  ) {
+    fail("Invalid targets-file path.");
   }
+
+  const absolute = path.resolve(ROOT, filename);
+
+  if (!isInsideRoot(absolute)) {
+    fail("Targets file must be inside the repository.");
+  }
+
+  let stat;
+
+  try {
+    stat = fs.lstatSync(absolute);
+  } catch {
+    fail(`Targets file not found: ${filename}`);
+  }
+
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    fail(
+      "Targets file must be a regular, non-symlink file."
+    );
+  }
+
+  let data;
+
+  try {
+    data = JSON.parse(
+      fs.readFileSync(absolute, "utf8")
+    );
+  } catch (error) {
+    fail(
+      `Cannot parse targets JSON: ${error.message}`
+    );
+  }
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !Array.isArray(data.files) ||
+    data.files.length === 0
+  ) {
+    fail(
+      "Targets JSON must contain a non-empty files array."
+    );
+  }
+
+  if (
+    data.villages !== undefined &&
+    (
+      !Number.isInteger(data.villages) ||
+      data.villages <= 0
+    )
+  ) {
+    fail(
+      "Targets JSON villages value must be a positive integer."
+    );
+  }
+
+  for (const file of data.files) {
+    if (
+      typeof file !== "string" ||
+      !file.trim()
+    ) {
+      fail(
+        "Targets JSON contains an empty or invalid file path."
+      );
+    }
+  }
+
+  return data.files;
+}
+
+/*
+ * Read command-line arguments.
+ */
+function parseArguments() {
+  const args = process.argv.slice(2);
+
+  if (
+    args.length === 2 &&
+    args[0] === "--targets-file"
+  ) {
+    return {
+      mode: "village",
+      files: loadTargetsFile(args[1])
+    };
+  }
+
+  if (
+    args.length >= 2 &&
+    args[0] === "--files"
+  ) {
+    return {
+      mode: "root",
+      files: args.slice(1)
+    };
+  }
+
+  fail(
+    "Usage: node scripts/protect.js --targets-file <file> OR node scripts/protect.js --files <file1> <file2> ..."
+  );
+}
+
+/*
+ * Reject duplicate targets.
+ */
+function ensureUnique(files) {
+  const seen = new Set();
+
+  for (const file of files) {
+    if (seen.has(file)) {
+      fail(`Duplicate target detected: ${file}`);
+    }
+
+    seen.add(file);
+  }
+}
+
+/*
+ * HTML minification.
+ */
+async function minifyHtml(source) {
+  const { minify } = require("html-minifier-terser");
+
+  return await minify(source, {
+    collapseWhitespace: true,
+    conservativeCollapse: false,
+    removeComments: true,
+    removeRedundantAttributes: true,
+    removeEmptyAttributes: true,
+    removeScriptTypeAttributes: true,
+    removeStyleLinkTypeAttributes: true,
+    removeOptionalTags: false,
+    decodeEntities: true,
+    keepClosingSlash: true,
+    minifyCSS: true,
+    minifyJS: true
+  });
+}
+
+/*
+ * CSS minification.
+ */
+function minifyCss(source) {
+  const CleanCSS = require("clean-css");
 
   const result = new CleanCSS({
     level: {
       1: {
         all: true
       },
-
       2: {
-        all: true
+        all: true,
+        restructureRules: true,
+        mergeMedia: true,
+        mergeSemantically: true
       }
     },
-
-    rebase: false,
-    sourceMap: false
+    format: false
   }).minify(source);
 
-  if (result.errors.length) {
-    throw new Error(
-      `CSS optimization failed for ${file}:\n${result.errors.join("\n")}`
+  if (result.errors && result.errors.length) {
+    fail(
+      `CSS minification failed: ${result.errors.join("; ")}`
     );
   }
 
-  if (!result.styles || !result.styles.trim()) {
-    throw new Error(
-      `CSS optimization produced empty output: ${file}`
-    );
+  if (typeof result.styles !== "string") {
+    fail("CSS minification produced invalid output.");
   }
 
-  /*
-   * Force final CSS to one physical line.
-   */
-  const finalCSS = forceOneLine(result.styles);
-
-  await atomicWrite(fullPath, finalCSS);
-
-  const finalSource = await fs.readFile(fullPath, "utf8");
-
-  if (!finalSource.trim()) {
-    throw new Error(`Final CSS is empty: ${file}`);
-  }
-
-  if (finalSource.includes("\n") || finalSource.includes("\r")) {
-    throw new Error(
-      `Final CSS is not one line: ${file}`
-    );
-  }
-
-  console.log(`OPTIMIZED: ${file}`);
+  return result.styles;
 }
 
 /*
- * ==========================================================
- * HTML
- * ==========================================================
+ * JavaScript minification and obfuscation.
+ *
+ * sw.js is minified but not obfuscated.
  */
+async function minifyJavaScript(source, filename) {
+  const terser = require("terser");
 
-async function optimizeHTML(file) {
-  const fullPath = path.join(ROOT, file);
+  const result = await terser.minify(source, {
+    ecma: 2022,
 
-  console.log(`HTML   : ${file}`);
+    compress: {
+      passes: 3,
+      drop_debugger: true,
+      dead_code: true,
+      booleans: true,
+      conditionals: true,
+      evaluate: true,
+      sequences: true,
+      unused: true
+    },
 
-  const source = await fs.readFile(fullPath, "utf8");
+    mangle: true,
 
-  if (!source.trim()) {
-    throw new Error(`HTML file is empty: ${file}`);
-  }
-
-  const output = await minifyHtml(source, {
-    collapseWhitespace: true,
-    collapseInlineTagWhitespace: true,
-
-    removeComments: true,
-    removeRedundantAttributes: true,
-    removeScriptTypeAttributes: true,
-    removeStyleLinkTypeAttributes: true,
-    removeEmptyAttributes: true,
-
-    useShortDoctype: true,
-
-    minifyCSS: true,
-    minifyJS: true,
-
-    keepClosingSlash: true,
-
-    removeOptionalTags: false,
-    sortAttributes: false,
-    sortClassName: false,
-    caseSensitive: true,
-
-    decodeEntities: false
+    format: {
+      comments: false,
+      semicolons: true
+    }
   });
 
-  if (!output || !output.trim()) {
-    throw new Error(
-      `HTML optimization produced empty output: ${file}`
+  if (!result.code) {
+    fail(
+      `JavaScript minification produced empty output: ${filename}`
     );
   }
 
-  /*
-   * Force final HTML to one physical line.
-   */
-  const finalHTML = forceOneLine(output);
-
-  await atomicWrite(fullPath, finalHTML);
-
-  const finalSource = await fs.readFile(fullPath, "utf8");
-
-  if (!finalSource.trim()) {
-    throw new Error(`Final HTML is empty: ${file}`);
+  if (filename === "sw.js") {
+    return result.code;
   }
 
-  if (finalSource.includes("\n") || finalSource.includes("\r")) {
-    throw new Error(
-      `Final HTML is not one line: ${file}`
-    );
-  }
+  const JavaScriptObfuscator = require(
+    "javascript-obfuscator"
+  );
 
-  console.log(`OPTIMIZED: ${file}`);
+  const obfuscated = JavaScriptObfuscator.obfuscate(
+    result.code,
+    {
+      compact: true,
+      simplify: true,
+      identifierNamesGenerator: "hexadecimal",
+      renameGlobals: false,
+      stringArray: true,
+      stringArrayEncoding: ["base64"],
+      stringArrayThreshold: 0.75,
+      rotateStringArray: true,
+      shuffleStringArray: true,
+      splitStrings: true,
+      splitStringsChunkLength: 8,
+      transformObjectKeys: true,
+      unicodeEscapeSequence: false,
+      controlFlowFlattening: false,
+      deadCodeInjection: false,
+      selfDefending: false,
+      debugProtection: false,
+      disableConsoleOutput: false,
+      numbersToExpressions: false
+    }
+  );
+
+  return obfuscated.getObfuscatedCode();
 }
 
 /*
- * ==========================================================
- * JSON
- * ==========================================================
- *
- * Every .json file is:
- *
- *   1. Read
- *   2. Parsed to validate JSON
- *   3. Re-serialized using JSON.stringify()
- *   4. Written as one physical line
- *   5. Verified again
- *
- * No JSON data is intentionally changed.
- * Only unnecessary whitespace/formatting is removed.
+ * JSON validation and minification.
  */
-
-async function optimizeJSON(file) {
-  const fullPath = path.join(ROOT, file);
-
-  console.log(`JSON   : ${file}`);
-
-  const source = await fs.readFile(fullPath, "utf8");
-
-  if (!source.trim()) {
-    throw new Error(`JSON file is empty: ${file}`);
-  }
-
+function minifyJson(source, filename) {
   let parsed;
 
   try {
     parsed = JSON.parse(source);
   } catch (error) {
-    throw new Error(
-      `Invalid JSON: ${file}\n${error.message}`
+    fail(
+      `Invalid JSON in ${filename}: ${error.message}`
     );
   }
+
+  return JSON.stringify(parsed);
+}
+
+/*
+ * Protect one explicitly selected file.
+ */
+async function protectFile(relativePath, mode) {
+  const absolutePath = validateFile(
+    relativePath,
+    mode
+  );
+
+  const original = fs.readFileSync(
+    absolutePath,
+    "utf8"
+  );
+
+  if (!original.trim()) {
+    fail(`File is empty: ${relativePath}`);
+  }
+
+  const extension = path.extname(
+    relativePath
+  ).toLowerCase();
+
+  const basename = path.basename(
+    relativePath
+  ).toLowerCase();
 
   let output;
 
-  try {
-    output = JSON.stringify(parsed);
-  } catch (error) {
-    throw new Error(
-      `JSON compression failed for ${file}\n${error.message}`
+  if (extension === ".html") {
+    output = await minifyHtml(original);
+  } else if (extension === ".css") {
+    output = minifyCss(original);
+  } else if (extension === ".js") {
+    output = await minifyJavaScript(
+      original,
+      basename
     );
-  }
-
-  if (!output || !output.trim()) {
-    throw new Error(
-      `JSON compression produced empty output: ${file}`
+  } else if (extension === ".json") {
+    output = minifyJson(
+      original,
+      relativePath
+    );
+  } else {
+    fail(
+      `Unsupported file type: ${relativePath}`
     );
   }
 
   /*
-   * JSON.stringify() normally produces one line.
-   * forceOneLine() provides the final physical-line guarantee.
+   * Ensure one physical line.
    */
-  const finalJSON = forceOneLine(output);
+  output = output.replace(/[\r\n]+/g, "");
 
-  await atomicWrite(fullPath, finalJSON);
+  if (!output.trim()) {
+    fail(
+      `Protection produced an empty file: ${relativePath}`
+    );
+  }
+
+  if (/[\r\n]/.test(output)) {
+    fail(
+      `Output contains line breaks: ${relativePath}`
+    );
+  }
 
   /*
-   * Verify final JSON is still valid.
+   * Verify JSON before writing.
    */
-  const finalSource = await fs.readFile(fullPath, "utf8");
-
-  if (!finalSource.trim()) {
-    throw new Error(`Final JSON is empty: ${file}`);
+  if (extension === ".json") {
+    try {
+      JSON.parse(output);
+    } catch (error) {
+      fail(
+        `Protected JSON verification failed for ${relativePath}: ${error.message}`
+      );
+    }
   }
 
-  if (finalSource.includes("\n") || finalSource.includes("\r")) {
-    throw new Error(
-      `Final JSON is not one line: ${file}`
-    );
-  }
+  /*
+   * Write to a unique temporary file first.
+   */
+  const temporaryPath =
+    `${absolutePath}.vidhwaan-${crypto.randomBytes(6).toString("hex")}.tmp`;
 
   try {
-    JSON.parse(finalSource);
-  } catch (error) {
-    throw new Error(
-      `Final JSON is invalid after compression: ${file}\n${error.message}`
+    fs.writeFileSync(
+      temporaryPath,
+      output,
+      {
+        encoding: "utf8",
+        flag: "wx"
+      }
     );
-  }
 
-  console.log(`COMPRESSED: ${file}`);
-}
+    const tempStat = fs.lstatSync(
+      temporaryPath
+    );
 
-/*
- * ==========================================================
- * FINAL VERIFICATION
- * ==========================================================
- */
-
-async function verifyOutput(files, type) {
-  for (const file of files) {
-    const fullPath = path.join(ROOT, file);
-
-    if (!(await fs.pathExists(fullPath))) {
-      throw new Error(`Missing output ${type}: ${file}`);
-    }
-
-    const source = await fs.readFile(fullPath, "utf8");
-
-    if (!source.trim()) {
-      throw new Error(`Empty output ${type}: ${file}`);
-    }
-
-    /*
-     * ======================================================
-     * ONE-LINE VERIFICATION
-     * ======================================================
-     */
-
-    if (source.includes("\n") || source.includes("\r")) {
-      throw new Error(
-        `Output is NOT one line: ${file}`
+    if (
+      tempStat.isSymbolicLink() ||
+      !tempStat.isFile()
+    ) {
+      fail(
+        `Temporary output is not a regular file: ${relativePath}`
       );
     }
 
-    /*
-     * Additional JSON validation.
-     */
-    if (type === "JSON") {
-      try {
-        JSON.parse(source);
-      } catch (error) {
-        throw new Error(
-          `Output is invalid JSON: ${file}\n${error.message}`
-        );
-      }
+    const verified = fs.readFileSync(
+      temporaryPath,
+      "utf8"
+    );
+
+    if (
+      !verified ||
+      /[\r\n]/.test(verified)
+    ) {
+      fail(
+        `Temporary output verification failed: ${relativePath}`
+      );
     }
-  }
-}
 
-/*
- * ==========================================================
- * MAIN
- * ==========================================================
- */
+    if (extension === ".json") {
+      JSON.parse(verified);
+    }
 
-async function main() {
-  console.log("");
-  console.log("================================================");
-  console.log("        VIDHWAAN FRONTEND PROTECTION");
-  console.log("================================================");
-  console.log("");
+    /*
+     * Replace the original only after validation.
+     */
+    fs.renameSync(
+      temporaryPath,
+      absolutePath
+    );
 
-  console.log("Discovering frontend files...");
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporaryPath)) {
+        fs.unlinkSync(temporaryPath);
+      }
+    } catch {
+      // Preserve the original processing error.
+    }
 
-  const files = await discoverFiles();
-
-  const HTML_FILES = files.html;
-  const CSS_FILES = files.css;
-  const JS_FILES = files.js;
-  const JSON_FILES = files.json;
-
-  const SERVICE_WORKERS = JS_FILES.filter(
-    file => path.basename(file).toLowerCase() === "sw.js"
-  );
-
-  const OBFUSCATED_JS = JS_FILES.filter(
-    file => path.basename(file).toLowerCase() !== "sw.js"
-  );
-
-  console.log("");
-  console.log(`HTML files found       : ${HTML_FILES.length}`);
-  console.log(`CSS files found        : ${CSS_FILES.length}`);
-  console.log(`JS files found         : ${JS_FILES.length}`);
-  console.log(`JSON files found       : ${JSON_FILES.length}`);
-  console.log(`JS files to obfuscate  : ${OBFUSCATED_JS.length}`);
-  console.log(`SW files to minify     : ${SERVICE_WORKERS.length}`);
-  console.log("");
-
-  const totalFiles =
-    HTML_FILES.length +
-    CSS_FILES.length +
-    JS_FILES.length +
-    JSON_FILES.length;
-
-  if (totalFiles === 0) {
-    throw new Error(
-      "No .html, .css, .js or .json files were found to protect."
+    fail(
+      `Could not write protected file ${relativePath}: ${error.message}`
     );
   }
 
   /*
-   * Verify all discovered files before modifying anything.
+   * Verify the final file.
    */
-  console.log("Verifying discovered files...");
-
-  await verifyFiles(HTML_FILES, "HTML");
-  await verifyFiles(CSS_FILES, "CSS");
-  await verifyFiles(JS_FILES, "JavaScript");
-  await verifyFiles(JSON_FILES, "JSON");
-
-  console.log("");
-  console.log("All frontend files verified.");
-  console.log("");
-
-  /*
-   * ========================================================
-   * HTML
-   * ========================================================
-   */
-
-  for (const file of HTML_FILES) {
-    await optimizeHTML(file);
-  }
-
-  /*
-   * ========================================================
-   * CSS
-   * ========================================================
-   */
-
-  for (const file of CSS_FILES) {
-    await optimizeCSS(file);
-  }
-
-  /*
-   * ========================================================
-   * JAVASCRIPT
-   * ========================================================
-   *
-   * Normal JS:
-   *   Terser + Obfuscator
-   *
-   * sw.js:
-   *   Terser only
-   */
-
-  for (const file of JS_FILES) {
-    await protectJavaScript(file);
-  }
-
-  /*
-   * ========================================================
-   * JSON
-   * ========================================================
-   */
-
-  for (const file of JSON_FILES) {
-    await optimizeJSON(file);
-  }
-
-  /*
-   * ========================================================
-   * FINAL VERIFICATION
-   * ========================================================
-   */
-
-  console.log("");
-  console.log("Running final verification...");
-  console.log("");
-
-  await verifyOutput(HTML_FILES, "HTML");
-  await verifyOutput(CSS_FILES, "CSS");
-  await verifyOutput(JS_FILES, "JavaScript");
-  await verifyOutput(JSON_FILES, "JSON");
-
-  console.log("");
-  console.log("================================================");
-  console.log("       ONE-LINE VERIFICATION PASSED");
-  console.log("================================================");
-  console.log("");
-
-  console.log(
-    "All HTML, CSS, JavaScript and JSON files are one line."
+  const finalStat = fs.lstatSync(
+    absolutePath
   );
 
-  console.log("");
+  if (
+    !finalStat.isFile() ||
+    finalStat.isSymbolicLink()
+  ) {
+    fail(
+      `Final file verification failed: ${relativePath}`
+    );
+  }
 
-  console.log("================================================");
-  console.log("       FRONTEND PROTECTION COMPLETE");
-  console.log("================================================");
-  console.log("");
+  const finalContent = fs.readFileSync(
+    absolutePath,
+    "utf8"
+  );
 
-  console.log(`HTML optimized      : ${HTML_FILES.length}`);
-  console.log(`CSS optimized       : ${CSS_FILES.length}`);
-  console.log(`JS obfuscated       : ${OBFUSCATED_JS.length}`);
-  console.log(`SW minified only    : ${SERVICE_WORKERS.length}`);
-  console.log(`JSON compressed     : ${JSON_FILES.length}`);
-  console.log(`Total processed     : ${totalFiles}`);
-  console.log("");
+  if (
+    !finalContent.trim() ||
+    /[\r\n]/.test(finalContent)
+  ) {
+    fail(
+      `Final output is empty or contains line breaks: ${relativePath}`
+    );
+  }
+
+  if (extension === ".json") {
+    try {
+      JSON.parse(finalContent);
+    } catch (error) {
+      fail(
+        `Final JSON verification failed for ${relativePath}: ${error.message}`
+      );
+    }
+  }
+
+  console.log(
+    `PROTECTED: ${relativePath}`
+  );
 }
 
 /*
- * ==========================================================
- * ERROR HANDLING
- * ==========================================================
+ * Main protection process.
  */
+async function main() {
+  const {
+    mode,
+    files
+  } = parseArguments();
+
+  ensureUnique(files);
+
+  console.log(
+    `Protection mode: ${mode}`
+  );
+
+  console.log(
+    `Explicit targets: ${files.length}`
+  );
+
+  /*
+   * Validate every target before modifying any file.
+   */
+  for (const file of files) {
+    validateFile(file, mode);
+  }
+
+  console.log(
+    "All protection targets validated."
+  );
+
+  /*
+   * Protect only the files in the supplied list.
+   */
+  for (const file of files) {
+    await protectFile(
+      file,
+      mode
+    );
+  }
+
+  console.log(
+    `SUCCESS: ${files.length} explicitly selected files protected.`
+  );
+}
 
 main().catch(error => {
-  console.error("");
-  console.error("================================================");
-  console.error("       FRONTEND PROTECTION FAILED");
-  console.error("================================================");
-  console.error("");
-
-  console.error(error);
-
-  console.error("");
+  console.error(
+    "PROTECTION FAILED:",
+    error
+  );
 
   process.exit(1);
 });
